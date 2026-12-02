@@ -1,0 +1,270 @@
+
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Тетрис</title>
+<style>
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: #101323;
+  color: white;
+  font-family: Arial, sans-serif;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  min-height: 100vh;
+}
+.game {
+  display: flex;
+  gap: 20px;
+  align-items: flex-start;
+  padding: 20px;
+}
+canvas {
+  background: #080b16;
+  border: 3px solid #596080;
+  border-radius: 6px;
+  max-width: 100%;
+}
+h1 { color: #55e5ff; }
+.info { min-width: 130px; }
+button {
+  background: #5368ff;
+  color: white;
+  border: 0;
+  border-radius: 8px;
+  padding: 12px;
+  margin: 5px 0;
+  cursor: pointer;
+  font-size: 15px;
+}
+button:hover { background: #7182ff; }
+p { line-height: 1.6; }
+@media(max-width:500px) {
+  .game { gap: 10px; padding: 8px; }
+  .info { min-width: 95px; font-size: 13px; }
+  #board { width: 250px; height: 500px; }
+}
+</style>
+</head>
+<body>
+<div class="game">
+  <canvas id="board" width="300" height="600"></canvas>
+  <div class="info">
+    <h1>ТЕТРИС</h1>
+    <p>Очки: <b id="score">0</b></p>
+    <p>Уровень: <b id="level">1</b></p>
+    <p>Линии: <b id="lines">0</b></p>
+    <h3>Следующая:</h3>
+    <canvas id="next" width="120" height="100"></canvas>
+    <button onclick="togglePause()">Пауза</button>
+    <button onclick="restart()">Заново</button>
+    <p>← → Движение<br>
+    ↑ Поворот<br>
+    ↓ Быстрее<br>
+    Пробел — сброс</p>
+  </div>
+</div>
+
+<script>
+const canvas = document.getElementById("board");
+const ctx = canvas.getContext("2d");
+const nextCanvas = document.getElementById("next");
+const nctx = nextCanvas.getContext("2d");
+
+const COLS = 10, ROWS = 20, SIZE = 30;
+const colors = [
+  null, "#00e5ff", "#3155ff", "#ff9d28",
+  "#ffe13b", "#42e879", "#bd51ff", "#ff466d"
+];
+
+const shapes = [
+  [],
+  [[1,1,1,1]],
+  [[2,0,0],[2,2,2]],
+  [[0,0,3],[3,3,3]],
+  [[4,4],[4,4]],
+  [[0,5,5],[5,5,0]],
+  [[0,6,0],[6,6,6]],
+  [[7,7,0],[0,7,7]]
+];
+
+let arena, piece, nextPiece;
+let score, lines, level, paused, over;
+let dropCounter = 0, lastTime = 0;
+
+function randomPiece() {
+  const id = Math.floor(Math.random()*7)+1;
+  return {
+    matrix: shapes[id].map(row => row.slice()),
+    id
+  };
+}
+
+function restart() {
+  arena = Array.from({length:ROWS},()=>Array(COLS).fill(0));
+  score = 0; lines = 0; level = 1;
+  paused = false; over = false;
+  piece = randomPiece();
+  nextPiece = randomPiece();
+  update();
+  draw();
+}
+
+function collide() {
+  for(let y=0;y<piece.matrix.length;y++)
+    for(let x=0;x<piece.matrix[y].length;x++)
+      if(piece.matrix[y][x]) {
+        const px = piece.x+x, py = piece.y+y;
+        if(px<0 || px>=COLS || py>=ROWS ||
+          (py>=0 && arena[py][px])) return true;
+      }
+  return false;
+}
+
+function merge() {
+  piece.matrix.forEach((row,y)=>row.forEach((v,x)=>{
+    if(v && piece.y+y>=0)
+      arena[piece.y+y][piece.x+x]=v;
+  }));
+}
+
+function rotate(matrix) {
+  return matrix[0].map((_,i)=>
+    matrix.map(row=>row[i]).reverse());
+}
+
+function spawn() {
+  piece = nextPiece;
+  nextPiece = randomPiece();
+  piece.x = Math.floor(COLS/2)-1;
+  piece.y = 0;
+  if(collide()) over = true;
+}
+
+function sweep() {
+  let cleared = 0;
+  outer: for(let y=ROWS-1;y>=0;y--) {
+    for(let x=0;x<COLS;x++)
+      if(!arena[y][x]) continue outer;
+    arena.splice(y,1);
+    arena.unshift(Array(COLS).fill(0));
+    cleared++; y++;
+  }
+  if(cleared) {
+    lines += cleared;
+    score += [0,100,300,500,800][cleared]*level;
+    level = Math.floor(lines/10)+1;
+  }
+}
+
+function lock() {
+  merge();
+  sweep();
+  spawn();
+  update();
+}
+
+function drop() {
+  piece.y++;
+  if(collide()) {
+    piece.y--;
+    lock();
+  }
+  dropCounter = 0;
+}
+
+function move(dir) {
+  piece.x += dir;
+  if(collide()) piece.x -= dir;
+}
+
+function hardDrop() {
+  while(!collide()) piece.y++;
+  piece.y--;
+  lock();
+}
+
+function drawMatrix(matrix,x,y,context=ctx,size=SIZE) {
+  matrix.forEach((row,dy)=>row.forEach((v,dx)=>{
+    if(v) {
+      context.fillStyle=colors[v];
+      context.fillRect((x+dx)*size,(y+dy)*size,size-1,size-1);
+    }
+  }));
+}
+
+function draw() {
+  ctx.fillStyle="#080b16";
+  ctx.fillRect(0,0,canvas.width,canvas.height);
+
+  arena.forEach((row,y)=>row.forEach((v,x)=>{
+    if(v) drawMatrix([[v]],x,y);
+  }));
+
+  if(piece) drawMatrix(piece.matrix,piece.x,piece.y);
+
+  nctx.fillStyle="#080b16";
+  nctx.fillRect(0,0,120,100);
+  if(nextPiece) {
+    const m=nextPiece.matrix;
+    drawMatrix(m,(4-m[0].length/2),(3-m.length/2),nctx,20);
+  }
+
+  if(over) {
+    ctx.fillStyle="rgba(0,0,0,.8)";
+    ctx.fillRect(0,230,300,130);
+    ctx.fillStyle="white";
+    ctx.font="25px Arial";
+    ctx.textAlign="center";
+    ctx.fillText("ИГРА ОКОНЧЕНА",150,285);
+    ctx.font="16px Arial";
+    ctx.fillText("Нажми Заново",150,320);
+  }
+}
+
+function update() {
+  document.getElementById("score").textContent=score;
+  document.getElementById("lines").textContent=lines;
+  document.getElementById("level").textContent=level;
+}
+
+function togglePause() {
+  if(!over) paused=!paused;
+}
+
+document.addEventListener("keydown",e=>{
+  if(["ArrowLeft","ArrowRight","ArrowDown","ArrowUp"," "].includes(e.key))
+    e.preventDefault();
+  if(over || paused) return;
+  if(e.key==="ArrowLeft") move(-1);
+  if(e.key==="ArrowRight") move(1);
+  if(e.key==="ArrowDown") drop();
+  if(e.key==="ArrowUp") {
+    const old=piece.matrix;
+    piece.matrix=rotate(piece.matrix);
+    if(collide()) piece.matrix=old;
+  }
+  if(e.key===" ") hardDrop();
+  draw();
+});
+
+function loop(time=0) {
+  const delta=time-lastTime;
+  lastTime=time;
+  if(!paused && !over) {
+    dropCounter+=delta;
+    if(dropCounter>Math.max(80,800-(level-1)*65)) drop();
+    draw();
+  }
+  requestAnimationFrame(loop);
+}
+
+restart();
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
